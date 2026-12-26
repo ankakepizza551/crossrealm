@@ -852,6 +852,8 @@ body {
 
 
 .central-cards-overlay>div {
+    /* 小さい盤面での縮小率。CycleDiagramSmall.jsx が決める */
+    scale: var(--field-cards-scale, 1);
     pointer-events: auto;
 }
 
