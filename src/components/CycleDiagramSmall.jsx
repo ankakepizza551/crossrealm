@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { RealmIconPaths } from './realmIcons';
 
 const REALMS = {
@@ -18,6 +18,18 @@ const MarkerIcon = ({ r, color, spec = false, scale = 1 }) => (
     </g>
 );
 
+// 盤面の中央に重ねて表示される山札と場札の、画面上の大きさ（縮小前）
+const measureCards = (viewport) => {
+    const field = viewport?.querySelector('.field-card-scale');
+    const deck = field?.parentElement?.firstElementChild;
+    if (!field || !deck) return { cardsWidth: 0, cardsHeight: 0 };
+    const zoom = window.innerWidth <= 640 ? 1 : 1.1; // index.css の .field-card-scale
+    return {
+        cardsWidth: field.offsetLeft + field.offsetWidth * zoom - deck.offsetLeft,
+        cardsHeight: Math.max(field.offsetHeight * zoom, deck.offsetHeight)
+    };
+};
+
 // 中心 (0,0)・外接半径 r の縦長六角形
 const hexPath = (r) => {
     const pts = [-90, -30, 30, 90, 150, 210].map(a => `${(r * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(r * Math.sin(a * Math.PI / 180)).toFixed(1)}`);
@@ -30,7 +42,10 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
         width: 400,
         height: 600,
         isPortrait: true,
-        isMicro: false
+        isMicro: false,
+        svgRatio: 0.9,
+        cardsWidth: 0,
+        cardsHeight: 0
     });
 
     useEffect(() => {
@@ -44,7 +59,9 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
                     height,
                     isPortrait: height > width,
                     isMicro: width < 480,
-                    isMedium: width >= 480 && width < 768
+                    isMedium: width >= 480 && width < 768,
+                    svgRatio: window.innerWidth <= 640 ? 0.8 : 0.9, // index.css の svg の max-width / max-height
+                    ...measureCards(containerRef.current?.parentElement)
                 });
             }
         });
@@ -53,7 +70,7 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
         return () => resizeObserver.disconnect();
     }, []);
 
-    const { width, height, isPortrait, isMicro, isMedium } = dimensions;
+    const { width, height, isPortrait, isMicro, isMedium, svgRatio, cardsWidth, cardsHeight } = dimensions;
 
     const items = [
         { k: 'GEAR', n: '歯車' }, { k: 'ICEAGE', n: '氷河期' }, { k: 'FOUNTAIN', n: '噴水' },
@@ -67,7 +84,7 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
     const rxWide = isMicro ? Math.min(365, rxBase + (480 - width) * 0.2) : rxBase;
 
     // ウィンドウ高さが低いほど、ry (垂直高さ) を圧縮する
-    const ry = isPortrait ? 220 : 270;
+    const ryBase = isPortrait ? 220 : 270;
 
     // ウィンドウサイズに合わせて枠サイズ (mBase) をスケーリング
     // 極小画面では 90px まで縮小する
@@ -75,12 +92,35 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
         ? (isMicro ? Math.max(90, 110 - (480 - width) * 0.1) : (isMedium ? 108 : 130))
         : 180;
 
+    // svgScale: viewBox (800x600) の 1 が画面上で何 px になるか
+    const fitScale = Math.min(width * svgRatio / 800, height * svgRatio / 600);
+    // 小さい盤面でも、マーカーは 32px より小さくしない
+    const microScale = isMicro && fitScale > 0 ? Math.max(0.8, width / 480, 32 / (mBase * fitScale)) : 1;
+    const svgScale = fitScale * microScale;
+
     // 左右が枠で切れるときだけ、マーカーの大きさは変えずに横の間隔を詰める
-    // svg は盤面の最大 90%（index.css の max-width / max-height）で、viewBox は 800x600
-    const microScale = isMicro ? Math.max(0.8, width / 480) : 1;
-    const svgScale = Math.min(width * 0.9 / 800, height * 0.9 / 600) * microScale;
     const markerRadius = mBase * 0.7; // 今の場の点線リング + 上下に揺れる分
-    const rx = svgScale > 0 ? Math.min(rxWide, Math.max(mBase, width / 2 / svgScale - markerRadius)) : rxWide;
+    const rxMax = svgScale > 0 ? Math.max(mBase, width / 2 / svgScale - markerRadius) : rxWide;
+    let rx = Math.min(rxWide, rxMax);
+    let ry = ryBase;
+
+    // 小さい盤面: 中央のカードに隠れないよう、マーカーを外側へ広げる。それでも縦が足りなければカードを縮める
+    let cardsScale = 1;
+    if (isMicro && svgScale > 0 && cardsHeight > 0) {
+        const gap = 4 / svgScale;
+        const markerHalf = mBase * 0.54; // いちばん背の高い六角形に合わせる
+        const cardsHalfHeight = cardsHeight / 2 / svgScale;
+        const ryMax = height / 2 / svgScale - markerHalf - gap / 2;
+        ry = Math.max(ryBase, Math.min(ryMax, cardsHalfHeight + gap + markerHalf));
+        cardsScale = Math.max(0.6, Math.min(1, (ry - markerHalf - gap) / cardsHalfHeight));
+        const cardsHalfWidth = cardsWidth * cardsScale / 2 / svgScale;
+        rx = Math.min(rxMax, Math.max(rx, cardsHalfWidth + gap + markerHalf, width * 0.3 / svgScale));
+    }
+
+    // カードは隣の要素（.central-cards-overlay）なので、縮小率は共通の親に CSS 変数で渡す
+    useLayoutEffect(() => {
+        containerRef.current?.parentElement?.style.setProperty('--field-cards-scale', cardsScale.toFixed(3));
+    }, [cardsScale]);
 
     const mScale = isPortrait ? (isMicro ? 1.6 : (isMedium ? 1.7 : 2.0)) : 3.3;
     const fontSize = isPortrait ? (isMicro ? 16 : (isMedium ? 17 : 20)) : 28;
