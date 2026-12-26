@@ -128,7 +128,6 @@ crossrealm/
 ├── index.html                # Vite エントリーHTML (OGP設定含む)
 ├── launcher.js               # ワンクリック起動スクリプト
 ├── START_LOCAL_SERVER.bat    # Windows用ランチャー
-├── github_up.bat             # GitHubへのアップロード用
 ├── github_localshare.bat     # ローカル共有用
 ├── Dockerfile / fly.toml     # Fly.io デプロイ設定
 ├── package.json
