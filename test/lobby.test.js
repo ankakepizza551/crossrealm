@@ -288,27 +288,37 @@ test('手番中のプレイヤーが抜けて次がCPUなら、CPUがすぐに�
   const host = await connect(), guest = await connect();
   await joinWithToken(host, roomId, 'Host');
   await joinWithToken(guest, roomId, 'Guest');
+  const withCpu = waitForState(host, s => s.players.length === 3, 'CPU追加');
   host.emit('add-cpu', { roomId });
-  const playing = waitForState(host, s => s.status === 'playing', '試合開始');
-  host.emit('start-game', { roomId });
-  await playing;
+  await withCpu;
+
+  // start-game は使わず、対戦中の状態を直接作る。先番や手札が運で決まると、
+  // CPU の開始待ち（3.5秒）や REVERSE → ドローで手札の枚数が元に戻り、まれに失敗するため
   const room = rooms[roomId];
-  clearTimeout(room.turnTimer);
+  const bot = room.players.find(p => p.isBot);
   // 席順を Guest → CPU → Host にして Guest の番に
-  const order = [room.players.find(p => p.name === 'Guest'), room.players.find(p => p.isBot), room.players.find(p => p.name === 'Host')];
-  room.players.splice(0, room.players.length, ...order);
+  room.players = [room.players.find(p => p.name === 'Guest'), bot, room.players.find(p => p.name === 'Host')];
+  const gears = (owner, n) => Array.from({ length: n }, (_, i) => ({ id: `${owner}-gear-${i}`, realm: 'GEAR', isSpecial: false }));
+  room.players.forEach(p => { p.hand = gears(p.name, 5); p.handCount = 5; });
+  // CPU が出せるのは噴水の1枚だけ
+  bot.hand = [{ id: 'bot-play', realm: 'FOUNTAIN', isSpecial: false }, ...gears('bot', 4)];
+  room.fieldCard = { id: 'field', realm: 'FOUNTAIN', isSpecial: false };
+  room.nextDrawAmount = 1;
   room.isReversed = false;
   room.turnIndex = 0;
-  room.currentTurnPlayerId = order[0].id;
-  room.logs.push({ id: 1, text: 'x' }); // 試合開始直後の長い待ち時間を避ける
-  const bot = order[1];
-  const before = bot.hand.length;
+  room.currentTurnPlayerId = room.players[0].id;
+  room.logs = [{ id: 1, text: 'x' }, { id: 2, text: 'y' }]; // 試合開始直後の長い待ち時間を避ける
+  room.status = 'playing';
 
-  guest.emit('leave-room', { roomId });
-  // CPU が出すかドローして、手番がホストに回る
+  // CPU がカードを出して、手番がホストに回る
   const moved = waitForState(host, s => s.currentTurnPlayerId === host.id, 'CPUの行動');
+  const leftAt = Date.now();
+  guest.emit('leave-room', { roomId });
   await moved;
-  assert.notEqual(bot.hand.length, before, 'CPUがカードを出すかドローした');
+  clearTimeout(room.turnTimer);
+  assert.ok(Date.now() - leftAt < 3000, '開始直後の長い待ち時間なしで動く');
+  assert.equal(room.fieldCard.id, 'bot-play');
+  assert.equal(bot.hand.length, 4);
 });
 
 test('1つの接続で入れる部屋は1つだけ（別の部屋に入ると前の部屋から抜ける）', async () => {
