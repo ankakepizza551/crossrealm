@@ -22,7 +22,8 @@ function replaceOnce(html, from, to) {
 }
 
 async function build() {
-  const src = fs.readFileSync(SRC, 'utf8');
+  // Windows では Git が CRLF で取り出すことがあるので、LF にそろえてから処理する
+  const src = fs.readFileSync(SRC, 'utf8').replace(/\r\n/g, '\n');
   const m = src.match(SCRIPT_RE);
   if (!m) throw new Error('<script type="text/babel"> が見つかりません');
 
