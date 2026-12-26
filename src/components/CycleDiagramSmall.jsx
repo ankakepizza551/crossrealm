@@ -53,7 +53,7 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
         return () => resizeObserver.disconnect();
     }, []);
 
-    const { width, isPortrait, isMicro, isMedium } = dimensions;
+    const { width, height, isPortrait, isMicro, isMedium } = dimensions;
 
     const items = [
         { k: 'GEAR', n: '歯車' }, { k: 'ICEAGE', n: '氷河期' }, { k: 'FOUNTAIN', n: '噴水' },
@@ -64,7 +64,7 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
     
     // ウィンドウ幅が狭いほど、rx (水平広がり) を大きくして端に寄せる (最大370)
     const rxBase = isPortrait ? 330 : 380;
-    const rx = isMicro ? Math.min(365, rxBase + (480 - width) * 0.2) : rxBase;
+    const rxWide = isMicro ? Math.min(365, rxBase + (480 - width) * 0.2) : rxBase;
 
     // ウィンドウ高さが低いほど、ry (垂直高さ) を圧縮する
     const ry = isPortrait ? 220 : 270;
@@ -74,6 +74,13 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
     const mBase = isPortrait
         ? (isMicro ? Math.max(90, 110 - (480 - width) * 0.1) : (isMedium ? 108 : 130))
         : 180;
+
+    // 左右が枠で切れるときだけ、マーカーの大きさは変えずに横の間隔を詰める
+    // svg は盤面の最大 90%（index.css の max-width / max-height）で、viewBox は 800x600
+    const microScale = isMicro ? Math.max(0.8, width / 480) : 1;
+    const svgScale = Math.min(width * 0.9 / 800, height * 0.9 / 600) * microScale;
+    const markerRadius = mBase * 0.7; // 今の場の点線リング + 上下に揺れる分
+    const rx = svgScale > 0 ? Math.min(rxWide, Math.max(mBase, width / 2 / svgScale - markerRadius)) : rxWide;
 
     const mScale = isPortrait ? (isMicro ? 1.6 : (isMedium ? 1.7 : 2.0)) : 3.3;
     const fontSize = isPortrait ? (isMicro ? 16 : (isMedium ? 17 : 20)) : 28;
@@ -98,7 +105,7 @@ const CycleDiagramSmall = ({ currentRealm, playableRealms = [], isReversed, isMy
                 width: isPortrait ? '100%' : '120%', 
                 height: isPortrait ? '100%' : '120%', 
                 overflow: 'visible',
-                transform: isMicro ? `scale(${Math.max(0.8, width/480)})` : 'none',
+                transform: isMicro ? `scale(${microScale})` : 'none',
                 willChange: 'transform'
             }}>
                 <defs>
